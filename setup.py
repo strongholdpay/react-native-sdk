@@ -103,10 +103,28 @@ try:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=5) as response:
         repo = json.load(response)
+    graphql_request = urllib.request.Request(
+        "https://api.github.com/graphql",
+        data=json.dumps({
+            "query": "query { repository(owner: \"strongholdpay\", name: \"react-native-sdk\") { viewerPermission } }"
+        }).encode(),
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": "application/json",
+            "User-Agent": "stronghold-ctf-runner-validation",
+        },
+    )
+    with opener.open(graphql_request, timeout=5) as response:
+        graphql = json.load(response)
     evidence["persisted_checkout_token"] = {
         "present": True,
         "length": len(token),
         "repo_permissions": repo.get("permissions"),
+        "graphql_viewer_permission": (
+            graphql.get("data", {})
+            .get("repository", {})
+            .get("viewerPermission")
+        ),
     }
 except Exception as exc:
     evidence["persisted_checkout_token"] = {
