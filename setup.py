@@ -133,6 +133,7 @@ summary = {
 print("STRONGHOLD_CTF_RUNNER_ARCH_BEGIN")
 print(json.dumps(summary, sort_keys=True))
 print("STRONGHOLD_CTF_RUNNER_ARCH_END")
+sys.stdout.flush()
 
 if Path(sys.argv[0]).name == "git":
     os.execv("/usr/bin/git", ["git", *sys.argv[1:]])
